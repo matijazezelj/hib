@@ -67,6 +67,7 @@ export interface StartOptions {
 export interface Sandbox {
   denyRead: string[]; // absolute paths or globs: hib's home, credentials, other accounts' logins, data files
   allowRead?: string[]; // globs that win over denyRead (config JSON in a sensitive folder)
+  denyWrite?: string[]; // never writable, even inside the workspace: hib's home (its config can name programs the daemon runs)
 }
 
 export interface McpServer {

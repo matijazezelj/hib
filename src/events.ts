@@ -512,6 +512,7 @@ export interface Context {
   account?: string;
   model?: string;
   route?: string;
+  client?: string; // router callers' own label (X-Hib-Client), [a-z0-9_-]{1,32}: a label, not an identity
 }
 
 const FIXED: Record<string, Severity> = {
@@ -692,7 +693,7 @@ export class EventLog {
       severity: severityOf(event, fields),
       mode: ctx.mode,
     };
-    for (const k of ["session_id", "run_id", "workspace", "account", "model", "route"] as const) if (ctx[k] !== undefined && ctx[k] !== "") line[k] = ctx[k]!.toWellFormed();
+    for (const k of ["session_id", "run_id", "workspace", "account", "model", "route", "client"] as const) if (ctx[k] !== undefined && ctx[k] !== "") line[k] = ctx[k]!.toWellFormed();
     for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) line[k] = this.safe(v, k);
     try {
       this.write(JSON.stringify(line) + "\n");

@@ -64,7 +64,9 @@ export function secretPaths(cfg: Config): { commands: string[]; tools: string[] 
 /** The sandbox for agent commands: hib's home, every account's CLI login and common credential stores are unreadable. */
 export function sandboxFor(cfg: Config): Sandbox | undefined {
   if (!sandboxAvailable()) return undefined;
-  return { denyRead: secretPaths(cfg).commands.filter((p) => existsSync(p)) };
+  // hib's home also unwritable: a workspace that contains it (your home folder) could otherwise edit its config, and a
+  // [mcp.*] command there is a program the daemon runs.
+  return { denyRead: secretPaths(cfg).commands.filter((p) => existsSync(p)), denyWrite: [hibHome()] };
 }
 
 /** Package registries a sandboxed command may reach in auto mode; any other host asks, even in auto mode. */

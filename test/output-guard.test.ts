@@ -111,6 +111,12 @@ describe("claude driver with a capture folder", () => {
     expect(JSON.parse(plain[plain.indexOf("--settings") + 1]!).sandbox.filesystem.allowWrite).toBeUndefined();
   });
 
+  test("launch: hib's home is never writable by commands, even inside the workspace", () => {
+    const account = { id: "claude@w", provider: "claude", name: "w", env: {}, limits: {}, dirs: [] };
+    const { args } = claudeLaunch({ cwd: "/home/u", model: "m", account, sandbox: { denyRead: [], denyWrite: ["/home/u/.hib"] } } as any);
+    expect(JSON.parse(args[args.indexOf("--settings") + 1]!).sandbox.filesystem.denyWrite).toEqual(["/home/u/.hib"]);
+  });
+
   test("every allowed Bash call is wrapped and kept in the foreground; other tools aren't", () => {
     const dir = tmp();
     const d = driver(dir);

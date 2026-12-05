@@ -450,7 +450,11 @@ export function startServer(engine: Engine, opts: { port: number; token: string;
       "/v1/chat/completions": {
         POST: guarded(async (req) => {
           const body: any = await req.json();
-          const input: ChatInput = { messages: toMessages(body.messages), model: body.model ?? "hib/auto" };
+          // A caller's own label for the egress log and events (aib sends "aib"). Anyone with the token can send any label:
+          // it says who claims to be calling, not who is. Anything that isn't a short plain label is refused, not kept.
+          const label = req.headers.get("x-hib-client");
+          if (label !== null && !/^[a-z0-9_-]{1,32}$/.test(label)) return json({ error: { message: "X-Hib-Client must be 1-32 characters of a-z, 0-9, - or _" } }, 400);
+          const input: ChatInput = { messages: toMessages(body.messages), model: body.model ?? "hib/auto", ...(label ? { client: label } : {}) };
           const id = `chatcmpl-${crypto.randomUUID()}`;
           let model = input.model!;
           let revising = false;

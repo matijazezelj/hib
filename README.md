@@ -40,7 +40,7 @@ hib daemon status    # or: stop
 
 There is one background daemon, which logs to `~/.hib/daemon.log`. `hib` and `hib serve` start it if needed and register the folder you're in. Turns run inside the daemon, so the terminal and any browser tabs are views of the same live session. Start a task in the terminal and approve its edits in the browser, or the other way round. Closing a view doesn't stop the agent; Esc, `/stop` or the Stop button does.
 
-Any OpenAI client can use the router: set `OPENAI_BASE_URL=http://127.0.0.1:4141/v1` and `OPENAI_API_KEY=$(cat ~/.hib/token)`, and use the model `hib/auto`.
+Any OpenAI client can use the router: set `OPENAI_BASE_URL=http://127.0.0.1:4141/v1` and `OPENAI_API_KEY=$(cat ~/.hib/token)`, and use the model `hib/auto`. A tool calling it can name itself with `X-Hib-Client: <label>` (1-32 characters of `a-z0-9_-`; aib sends `aib`): the label is kept with the egress records and on the security events as `client`. Anyone with the token can send any label, so it says who claims to call, not who does. When the guard wants your approval before sending, the request waits for it (in the web UI or terminal) up to `approvalTimeoutSec`, 300 s by default; unanswered, a non-streaming caller gets HTTP 502 `not sent: approval rejected or timed out`.
 
 ## Workspace (terminal and browser)
 
@@ -154,7 +154,19 @@ sensitive = true                                     # also offer it in sensitiv
 - **The unguarded route is closed in hib.** A server of the same name in your own CLI config (`~/.claude.json`, Codex's `config.toml`) is denied in hib's Claude sessions and switched off in its Codex sessions. Outside hib it works as before.
 - **Sensitive folders** offer a server only with `sensitive = true`; it's the only MCP route there besides hib's own.
 - A server that can't be reached at session start, or whose token can't be read, is left out for that session and the timeline says why. The tools are fetched once per session; restart the session to pick up new ones.
-- Limits: streamable HTTP only, no stdio servers. Listing a tool trusts the server's description of it: for OIB, mcp-grafana runs with `--disable-write` and a Grafana Viewer token, so even a mislabelled tool can't write. A value repeated in free text gets the same token wherever it appears (a user name `oib` would also turn `oib-redis` into `[…]-redis`); database logins (`db.user`) are left readable for that reason. Without name detection, a name in free text goes through unless it's under an identifying key or already in the session's vault.
+- **Servers hib runs itself (stdio).** Instead of `url`, give `command`, and `read` for what it serves:
+
+  ```toml
+  [mcp.aib]
+  command = ["aib", "mcp", "--db", "~/.aib/aib.db"]   # a list (argv), never a shell line; ~ is expanded
+  read = ["~/.aib"]                                    # what it may read besides the program
+  read_only = true
+  server = "aib"
+  tools = ["stats", "nodes", "node", "neighbors", "impact", "audit", "spof", "cycles", "orphans", "certs_expiring", "drift"]
+  ```
+
+  The daemon starts it when a session starts and stops it when the session ends (stdin closed, killed after 2 s). It runs in an OS sandbox, the same kind `hib analyze` uses: bubblewrap on Linux (an empty root with the system libraries, the program's folder and the `read` paths mounted read-only, a private `/tmp`, every namespace unshared, so no network), Seatbelt on macOS (no network, no writes, no reads of home folders except the program's folder and `read`). It gets none of the daemon's environment, only `PATH`, `HOME=/nonexistent`, `TMPDIR` and `LANG`. That makes "read-only" true whatever the server claims, so a stdio server can't take a credential with it: `token_file` and `token_env` are refused. No OS sandbox, no server: the timeline says why. A server that stops answering for a call's timeout is killed and started again on the next call; its stderr is read and dropped, never shown to the agent. For SQLite in WAL mode, list the database's folder in `read`, not the file: the `-wal` and `-shm` files come and go, and the server should open the database read-only (`mode=ro`, `immutable=1` when there's no `-wal`), since nothing in the sandbox is writable.
+- Limits: listing a tool trusts the server's description of it: for OIB, mcp-grafana runs with `--disable-write` and a Grafana Viewer token, so even a mislabelled tool can't write. A value repeated in free text gets the same token wherever it appears (a user name `oib` would also turn `oib-redis` into `[…]-redis`); database logins (`db.user`) are left readable for that reason. Without name detection, a name in free text goes through unless it's under an identifying key or already in the session's vault.
 
 ### Using OIB
 
@@ -390,7 +402,7 @@ Synthetic 10,000-row files with planted values, generated and measured by `bun t
 - **Other local processes.** Anything else running as your user, outside an agent sandbox, can still read `~/.hib/token`. hib protects against its agents, not against your own account.
 - **Plugins.** Trusting a plugin records a fingerprint of its files, and hib checks it before loading. That proves the files are the ones you reviewed. It doesn't isolate the code: trusted plugin code runs with hib's permissions. Agent commands can't read or write `~/.hib/plugins`, and the agent's edit tool would need your approval there. So swapping a file between the check and the load takes a process outside the sandbox.
 - **Repo settings are ignored; your own still apply.** Claude sessions run in ask mode (`--permission-mode manual`, whatever `defaultMode` says) and load only your user settings, never the repo's `.claude/` settings or hooks: a cloned repo can't add allow rules, or hooks that run outside the sandbox. Your own `settings.json` allow rules, MCP servers and `CLAUDE.md` / `AGENTS.md` still load; broad allow rules there bypass hib's prompts, and commands in your own `sandbox.excludedCommands` run outside the sandbox. "Always" for an MCP or unknown tool covers only that exact call; a trusted read-only server's tools need no prompt.
-- **Trusted MCP servers.** Only servers declared in `config.toml` with `read_only = true`, only their `readOnlyHint` tools, called by the daemon with a token the agent never sees, results guarded with the session vault (see Trusted read-only MCP servers). The CLI's own copy of a server with the same name is denied in hib sessions. The trust step is the config file: agents can't read `~/.hib`, commands can't write it, and an edit there by the CLI's own file tools is outside the folder, so it always asks.
+- **Trusted MCP servers.** Only servers declared in `config.toml` with `read_only = true`, only their `readOnlyHint` tools, called by the daemon with a token the agent never sees, results guarded with the session vault (see Trusted read-only MCP servers). The CLI's own copy of a server with the same name is denied in hib sessions. The trust step is the config file, and a `command` entry there is a program the daemon runs: agents can't read `~/.hib`, commands can't write it (it's denied to them even when the workspace contains it, your home folder for one), and an edit there by the CLI's own file tools always asks (outside the folder, or a protected `.hib` inside it).
 - **Rendering:** model output is rendered as markdown without raw HTML.
 
 ## Accounts

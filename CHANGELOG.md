@@ -2,6 +2,15 @@
 
 All notable changes to hib. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version can change behaviour.
 
+## [Unreleased]
+
+### Added
+- **Stdio MCP servers.** A `[mcp.<name>]` entry can give `command = [...]` (and `read = [...]`) instead of `url`: hib runs the server per session in an OS sandbox (bubblewrap or Seatbelt: no network, no writes, only the program and the `read` paths visible, none of the daemon's environment), with the same gates and guarded results as HTTP servers. No sandbox, no server. Made for aib's `aib mcp`.
+- **`X-Hib-Client` on the router.** A caller's label (`aib`) is kept with its egress records and on the security events as `client`.
+
+### Changed
+- Agent commands can never write hib's home, even when the workspace folder contains it (Claude's sandbox `denyWrite`; Codex already denied it).
+
 ## [0.5.1] - 2026-12-05
 
 Name detection finds names it used to miss, and is now measured.

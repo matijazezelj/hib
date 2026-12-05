@@ -479,6 +479,12 @@ test("egress log: every model call is recorded with exactly what was sent (redac
   expect((engine.egressGet("last") as any).part).toBe("revision");
 });
 
+test("a router caller's label (X-Hib-Client) is kept with its egress records", async () => {
+  await run({ messages: [{ role: "user", content: "summarise the graph" }], model: "hib/chat", client: "aib" });
+  expect((engine.egressGet("last") as any).client).toBe("aib");
+  expect(engine.egressList({ limit: 1 })[0].client).toBe("aib");
+});
+
 describe("SIEM exports through hib ask -f", () => {
   const SCRIPT = 'print("lookup jane.roe@example.org and Ivo Ivić")';
   const encodings: [string, string][] = [

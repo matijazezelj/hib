@@ -40,7 +40,7 @@ export function seatbelt(): string {
 }
 
 /** System folders bun needs to start: its shared libraries and the dynamic loader. Nothing with data in it. */
-const LINUX_SYSTEM = ["/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin"];
+export const LINUX_SYSTEM = ["/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin"];
 
 /**
  * Linux: bubblewrap from an empty root. Only what the runner needs is mounted, read-only: the system libraries, the bun
@@ -66,9 +66,9 @@ export function bwrapArgv(cmd: string[], pathKind: (p: string) => PathKind = lin
   ];
 }
 
-type PathKind = { link?: string } | null; // null: missing; {}: a directory; {link}: a symlink to `link`
+export type PathKind = { link?: string } | null; // null: missing; {}: a directory; {link}: a symlink to `link`
 
-function linuxPathKind(p: string): PathKind {
+export function linuxPathKind(p: string): PathKind {
   const st = lstatSync(p, { throwIfNoEntry: false });
   return st?.isSymbolicLink() ? { link: readlinkSync(p) } : st?.isDirectory() ? {} : null;
 }

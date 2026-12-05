@@ -76,6 +76,9 @@ function migrate(db: Database) {
   try {
     db.exec("ALTER TABLE browser_sessions ADD COLUMN last_used INTEGER");
   } catch {}
+  try {
+    db.exec("ALTER TABLE egress ADD COLUMN client TEXT");
+  } catch {}
 }
 
 export function memoryDb(): Database {
