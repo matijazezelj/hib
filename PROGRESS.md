@@ -8,7 +8,7 @@ _Last updated: 2026-12-05_
 ## Where it stands
 
 hib is usable day to day: a local daemon, a terminal agent (`hib`), a web workspace (`hib serve`), a multi-model chat, and an
-OpenAI-compatible router, all over the Claude Code and Codex subscription CLIs. CI runs typecheck and `bun test` (533 tests,
+OpenAI-compatible router, all over the Claude Code and Codex subscription CLIs. CI runs typecheck and `bun test` (544 tests, plus the name metrics where the model is installed;
 2 of them Linux-only) on Ubuntu and macOS. The current release is v0.5.0; `CHANGELOG.md` lists what each version changed.
 
 A full security audit ran on 2026-10-09 (daemon surface, agent permissions, guard/egress, analyze/plugins/web). All of
@@ -135,7 +135,7 @@ Known issues and in order under Next.
 Open findings from the 2026-10-09 audit (all low), and older ones.
 
 - **Guard and egress**
-  - [medium] Name detection is measured only on a small labelled set (`test/names-metrics.test.ts`, 82 gated names): 80 hidden, 3 PERSON false positives, none on the name-free texts. That is a regression guard, not a guarantee about every name in free text. Known misses: Greek and some Arabic names (the model wasn't trained on Greek), bare first names, usernames; a capitalised first word of Croatian or Russian sentences (`Molim`, `Пароль`) is sometimes taken for a name. The test runs only where the model is installed (CI skips it).
+  - [medium] Name detection is measured only on a small labelled set (`test/names-metrics.test.ts`, 91 gated names): 89 hidden, 3 PERSON false positives, none on the name-free texts. PERSON only: companies and places found aren't scored. That is a regression guard, not a guarantee about every name in free text. Known misses: a Greek and an Arabic name (the model was fine-tuned on ar, de, en, es, fr, it, lv, nl, pt, zh; Croatian, Russian and Serbian names are still found), bare first names, usernames; a capitalised first word of Croatian or Russian sentences (`Molim`, `Пароль`) is sometimes taken for a name. The test runs only where the model is installed (CI skips it).
   - [low] Egress log gaps: handoff transcript and PROGRESS.md content are logged only as flags and counts; agent tool output isn't logged as egress.
   - [low] Plaintext at rest: `messages`, `ws_events` and arena text keep originals; WAL/SHM files use the default umask.
   - [low] Detectors slow down quadratically on long input (100k chars ≈ 2.6 s at paranoid).

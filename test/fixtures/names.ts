@@ -73,6 +73,12 @@ export const NAME_CASES: NameCase[] = [
     "Assignee: ⟦dario Knežević⟧",
     "Reporter: ⟦ELENA PETROVIĆ⟧ | Priority: High",
     "cc ⟦Sarah connor⟧ on the next update",
+    "Re: ACCESS REQUEST FROM ⟦IVANA BABIĆ⟧",
+    "ALERT - LOGIN FROM NEW DEVICE FOR ⟦TOMISLAV JURIĆ⟧",
+    "Status update: the account of ⟦PETRA LERNER⟧ is locked again.",
+    "please ping ⟦Marko horvat⟧ about it",
+    "did ⟦Elena petrović⟧ sign the form?",
+    "met ⟦Dario knežević⟧ at the meetup yesterday",
   ),
   ...c(
     "scripts",
@@ -123,6 +129,9 @@ export const NAME_CASES: NameCase[] = [
     "Uploaded to https://files.example.net/hr/⟦marko-horvat⟧-payslip-11.pdf",
     "The share \\\\fs01\\home\\⟦TomislavJuric⟧\\Documents is world-readable.",
     "Exported report: ⟦elena.petrovic⟧_q3_review.xlsx",
+    "Found C:\\Shares\\HR\\⟦IvanaBabic⟧\\payslip-11.pdf on the file server.",
+    "Copied \\\\nas01\\hr\\⟦MarkoHorvat⟧\\contract.docx to a USB stick.",
+    "Profile at https://intranet.example.net/people/⟦ElenaPetrovic⟧/profile was edited.",
   ),
   ...c(
     "negative",

@@ -8,7 +8,7 @@ All notable changes to hib. Versions follow [semantic versioning](https://semver
 - **Name detection is measured.** `test/names-metrics.test.ts` runs the real model over a labelled set (prose, lowercase chat, capitals, other scripts, CSV notes, log lines, file names, and name-free texts in the same shapes) and fails if misses or false positives grow. It skips where the model isn't installed.
 
 ### Fixed
-- Names are now found in ALL-CAPS text (`ACCOUNT FOR MARKO HORVAT DISABLED`), when typed half lowercase (`Sarah connor` used to leave `connor` readable), and as camelCase in Windows paths (`\\fs01\home\TomislavJuric`).
+- Some names that slipped through are now found: in ALL-CAPS text (`ACCOUNT FOR MARKO HORVAT DISABLED`), typed half lowercase (`Sarah connor` used to leave `connor` readable), and as camelCase in Windows paths (`\\fs01\home\TomislavJuric`). Common file extensions (`pdf`, `docx`, …) are never taken for names.
 
 ## [0.5.0] - 2026-11-18
 

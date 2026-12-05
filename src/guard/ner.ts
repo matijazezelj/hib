@@ -9,10 +9,11 @@ const MAX_PIECE = 1000; // the model reads ~512 tokens; longer prose segments ar
 const MAX_RSS_GROWTH = 1024 * 1024 * 1024; // memory budget for one scan
 const LABEL: Record<string, string> = { PER: "PERSON", ORG: "ORG", LOC: "PLACE" };
 
-/** Tech names the model tends to call organisations or places; never sensitive on their own. */
+/** Tech names the model tends to call organisations or places, and file extensions; never sensitive on their own. */
 const TECH = new Set(
   `redis postgres postgresql kafka mysql mariadb mongodb sqlite docker kubernetes k8s helm terraform ansible react vue svelte angular next nuxt django flask rails laravel spring node nodejs bun deno npm yarn pnpm github gitlab bitbucket jira confluence slack aws gcp azure linux macos windows ubuntu debian python typescript javascript java golang rust ruby php swift kotlin grafana prometheus loki tempo traefik nginx apache caddy envoy istio elastic elasticsearch kibana logstash sentry datadog vercel netlify cloudflare openai anthropic claude codex gemini chatgpt copilot trivy authentik victoriametrics us eu api
-   smb sme enterprise public private b2b b2c saas paas iaas ceo cto cfo coo cio ciso vp hr it qa ops devops sre crm erp vpn sla kpi okr roi gdpr iso`.split(/\s+/),
+   smb sme enterprise public private b2b b2c saas paas iaas ceo cto cfo coo cio ciso vp hr it qa ops devops sre crm erp vpn sla kpi okr roi gdpr iso
+   pdf doc docx xls xlsx ppt pptx csv tsv txt json xml yaml yml log zip tar gz png jpg jpeg gif svg html md eml msg`.split(/\s+/),
 );
 
 const ORG_SUFFIX = /\b[\p{Lu}][\p{L}&'-]*(?:\s+[\p{Lu}][\p{L}&'-]*){0,4}\s+(?:d\.o\.o\.|j\.d\.o\.o\.|d\.d\.|a\.d\.|GmbH|AG|Ltd\.?|LLC|Inc\.?|plc|S\.A\.|S\.r\.l\.|B\.V\.)/gu;
@@ -323,9 +324,11 @@ export async function nerScan(text: string, model: Infer, opts: NerOptions = {})
         if (!at) continue;
         cursor = at[1];
         const span = where.text.slice(at[0], at[1]);
-        // The title-cased passes are for names typed in lowercase or capitals; a name written normally was pass 1's
-        // call. A name typed half lowercase ("Sarah connor") is this pass's: pass 1 saw only "Sarah".
-        if (how === "lower" && !/(?<![\p{L}\p{N}])\p{Ll}/u.test(span)) continue;
+        // The title-cased passes are for names typed in lowercase or capitals; anything capitalised was pass 1's call.
+        // One exception: a person typed half lowercase, first name then surname ("Sarah connor"), where pass 1 saw
+        // only "Sarah". Nothing wider: "Zagreb office" or a name plus the next word would be the model over-reaching.
+        const halfLower = e.label === "PER" && /^\p{Lu}\p{Ll}+\s+\p{Ll}+$/u.test(span);
+        if (how === "lower" && /\p{Lu}/u.test(span) && !halfLower) continue;
         if (how === "caps" && /\p{Ll}/u.test(span)) continue;
         add(where.start + at[0], where.start + at[1], LABEL[e.label]!);
       }
