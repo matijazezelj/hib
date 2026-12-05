@@ -21,7 +21,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@huggingface/transformers": "3",
+    "@huggingface/transformers": "4",
     "@xterm/addon-fit": "0.10",
     "@xterm/xterm": "5",
     "ink": "6",
