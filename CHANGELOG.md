@@ -2,13 +2,15 @@
 
 All notable changes to hib. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version can change behaviour.
 
-## [Unreleased]
+## [0.5.1] - 2026-12-05
+
+Name detection finds names it used to miss, and is now measured.
 
 ### Added
-- **Name detection is measured.** `test/names-metrics.test.ts` runs the real model over a labelled set (prose, lowercase chat, capitals, other scripts, CSV notes, log lines, file names, and name-free texts in the same shapes) and fails if misses or false positives grow. It skips where the model isn't installed.
+- **Name detection is measured.** `test/names-metrics.test.ts` runs the real model over a labelled set (prose, lowercase chat, capitals, other scripts, CSV notes, log lines, file names, and name-free texts in the same shapes) and fails if misses or false positives grow. It skips where the model isn't installed. (#34)
 
 ### Fixed
-- Some names that slipped through are now found: in ALL-CAPS text (`ACCOUNT FOR MARKO HORVAT DISABLED`), typed half lowercase (`Sarah connor` used to leave `connor` readable), and as camelCase in Windows paths (`\\fs01\home\TomislavJuric`). Common file extensions (`pdf`, `docx`, …) are never taken for names.
+- Some names that slipped through are now found: in ALL-CAPS text (`ACCOUNT FOR MARKO HORVAT DISABLED`), typed half lowercase (`Sarah connor` used to leave `connor` readable), and as camelCase in Windows paths (`\\fs01\home\TomislavJuric`). Common file extensions (`pdf`, `docx`, …) are never taken for names. (#34)
 
 ## [0.5.0] - 2026-11-18
 
@@ -80,6 +82,8 @@ First versioned release: the harness as built from 8 October to 15 November 2026
 - **`hib pipe`** redacts log streams before they reach an LLM. (#7)
 - **Security event log** (`~/.hib/events/events.jsonl`) for a SIEM, with a `daemon.alive` heartbeat and redaction hardened by fuzzing. (#8, #9)
 
+[0.5.1]: https://github.com/matijazezelj/hib/releases/tag/v0.5.1
+[0.5.0]: https://github.com/matijazezelj/hib/releases/tag/v0.5.0
 [0.4.0]: https://github.com/matijazezelj/hib/releases/tag/v0.4.0
 [0.3.0]: https://github.com/matijazezelj/hib/releases/tag/v0.3.0
 [0.2.0]: https://github.com/matijazezelj/hib/releases/tag/v0.2.0
