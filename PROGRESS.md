@@ -8,8 +8,8 @@ _Last updated: 2026-12-05_
 ## Where it stands
 
 hib is usable day to day: a local daemon, a terminal agent (`hib`), a web workspace (`hib serve`), a multi-model chat, and an
-OpenAI-compatible router, all over the Claude Code and Codex subscription CLIs. CI runs typecheck and `bun test` (544 tests, plus the name metrics where the model is installed;
-2 of them Linux-only) on Ubuntu and macOS. The current release is v0.5.1; `CHANGELOG.md` lists what each version changed.
+OpenAI-compatible router, all over the Claude Code and Codex subscription CLIs. CI runs typecheck and `bun test` (556 tests, plus the name metrics where the model is installed;
+2 of them Linux-only) on Ubuntu and macOS. The current release is v0.6.0; `CHANGELOG.md` lists what each version changed.
 
 A full security audit ran on 2026-10-09 (daemon surface, agent permissions, guard/egress, analyze/plugins/web). All of
 its high and medium findings are fixed (below), except one part noted under Known issues. The low ones are open, under
@@ -178,7 +178,7 @@ Open findings from the 2026-10-09 audit (all low), and older ones.
 
 ## Next
 0. **Sensitive SecOps gaps** (from a real investigation; in priority order):
-   - **Trusted MCP follow-ups:** stdio servers are built (branch `feat/mcp-stdio`, 2026-12-05): per session, in bwrap/Seatbelt with no network, no writes and only `read` paths; checked live with aib's `aib mcp` (Claude called stats/audit/spof without prompts). Unchecked on macOS outside CI. The guard reads ids like `k8s:secret:default/orphan-secret` as a secret and tokenises the name (safe, but the agent can't name the node).
+   - **Trusted MCP follow-ups:** stdio servers are built (0.6.0, PR #36): per session, in bwrap/Seatbelt with no network, no writes and only `read` paths; checked live with aib's `aib mcp` (Claude called stats/audit/spof without prompts). Unchecked on macOS outside CI. The guard reads ids like `k8s:secret:default/orphan-secret` as a secret and tokenises the name (safe, but the agent can't name the node).
    - Names that appear only in free text in a Read copy need name detection, which the copy doesn't run (`allowDecision` is synchronous; `nerScan` with the cell spans from `pseudonymizeWithSpans` would slot in once it isn't).
 1. **Name detection gaps** (measured, see Known issues): the capitalised-first-word false positives; then decide whether CI should cache the model (keyed on `NER_REVISION`) so the metrics test runs there. After that, **query-aware column minimization** for `hib ask -f` / analyze: send only the columns the question needs.
 2. **Push and check CI.** Several things can't run in a sandboxed Claude session and are checked only by CI (or `bun test` on your machine): the server tests (browser sessions, forget refused), the Linux bubblewrap tests, and the macOS analysis Seatbelt profile (the "sandboxed run" tests). Confirm both jobs pass. If the macOS "sandboxed run" tests fail with EPERM on `tsconfig.json` or `package.json`, bun walked up to the repo root (now under the `/Users` deny): add literal allows for those two files in `seatbelt()`, don't re-allow the repo.

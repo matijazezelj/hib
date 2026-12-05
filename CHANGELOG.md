@@ -2,14 +2,16 @@
 
 All notable changes to hib. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version can change behaviour.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-05
+
+Trusted MCP servers hib runs itself, sandboxed, for aib's asset graph; router callers can name themselves.
 
 ### Added
-- **Stdio MCP servers.** A `[mcp.<name>]` entry can give `command = [...]` (and `read = [...]`) instead of `url`: hib runs the server per session in an OS sandbox (bubblewrap or Seatbelt: no network, no writes, only the program and the `read` paths visible, none of the daemon's environment), with the same gates and guarded results as HTTP servers. No sandbox, no server. Made for aib's `aib mcp`.
-- **`X-Hib-Client` on the router.** A caller's label (`aib`) is kept with its egress records and on the security events as `client`.
+- **Stdio MCP servers.** A `[mcp.<name>]` entry can give `command = [...]` (and `read = [...]`) instead of `url`: hib runs the server per session in an OS sandbox (bubblewrap or Seatbelt: no network, no writes, only the program and the `read` paths visible, none of the daemon's environment), with the same gates and guarded results as HTTP servers. No sandbox, no server. Made for aib's `aib mcp`. (#36)
+- **`X-Hib-Client` on the router.** A caller's label (`aib`) is kept with its egress records and on the security events as `client`. (#36)
 
 ### Changed
-- Agent commands can never write hib's home, even when the workspace folder contains it (Claude's sandbox `denyWrite`; Codex already denied it).
+- Agent commands can never write hib's home, even when the workspace folder contains it (Claude's sandbox `denyWrite`; Codex already denied it). (#36)
 
 ## [0.5.1] - 2026-12-05
 
@@ -91,6 +93,7 @@ First versioned release: the harness as built from 8 October to 15 November 2026
 - **`hib pipe`** redacts log streams before they reach an LLM. (#7)
 - **Security event log** (`~/.hib/events/events.jsonl`) for a SIEM, with a `daemon.alive` heartbeat and redaction hardened by fuzzing. (#8, #9)
 
+[0.6.0]: https://github.com/matijazezelj/hib/releases/tag/v0.6.0
 [0.5.1]: https://github.com/matijazezelj/hib/releases/tag/v0.5.1
 [0.5.0]: https://github.com/matijazezelj/hib/releases/tag/v0.5.0
 [0.4.0]: https://github.com/matijazezelj/hib/releases/tag/v0.4.0
