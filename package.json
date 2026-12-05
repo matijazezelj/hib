@@ -24,7 +24,7 @@
     "@huggingface/transformers": "3",
     "@xterm/addon-fit": "0.10",
     "@xterm/xterm": "5",
-    "ink": "6",
+    "ink": "8",
     "react": "19",
     "react-dom": "19",
     "react-markdown": "9",
