@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.2",
+    "@types/bun": "^1.4.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0"
   },
@@ -22,13 +22,13 @@
   },
   "dependencies": {
     "@huggingface/transformers": "3",
-    "@xterm/addon-fit": "0.10",
+    "@xterm/addon-fit": "0.11",
     "@xterm/xterm": "5",
     "ink": "6",
     "react": "19",
     "react-dom": "19",
     "react-markdown": "9",
     "remark-gfm": "4",
-    "tldts": "7.4.19"
+    "tldts": "7.5.5"
   }
 }
