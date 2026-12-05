@@ -60,7 +60,9 @@ export interface EventsConfig {
  */
 export interface McpUpstream {
   name: string; // [mcp.<name>]: the tools show up as mcp__hib__<name>__<tool>
-  url: string; // streamable HTTP endpoint
+  url?: string; // streamable HTTP endpoint; or:
+  command?: string[]; // a program the daemon runs per session (stdio), in an OS sandbox: no network, no writes
+  read?: string[]; // what that sandbox may read besides the program: absolute paths (the data the server serves)
   tokenFile?: string; // a bearer token: the whole file, or one KEY=VALUE line of it (tokenKey)
   tokenKey?: string;
   tokenEnv?: string; // or a variable in the daemon's environment
@@ -187,6 +189,15 @@ heartbeat_sec = 300             # daemon.alive every 5 minutes, so a crash shows
 # tools = ["query_loki_logs", "search_*"]       # required: the tools the agent may call (also must be readOnlyHint)
 # server = "mcp-grafana"                        # optional: offer nothing if the server reports another name
 # sensitive = true                              # offer it in sensitive folders too (default false)
+#
+# A server hib runs itself (stdio), one process per session, in an OS sandbox: no network, no writes, and only the
+# program and the paths in read = [...] visible. No sandbox (bwrap on Linux, sandbox-exec on macOS), no server.
+# [mcp.aib]
+# command = ["aib", "mcp", "--db", "~/.aib/aib.db"]  # a list (argv), never a shell line; ~ is expanded
+# read = ["~/.aib"]                                   # what it may read: for SQLite, the database's folder (-wal/-shm)
+# read_only = true
+# server = "aib"
+# tools = ["stats", "nodes", "node", "neighbors", "impact", "audit", "spof", "cycles", "orphans", "certs_expiring", "drift"]
 `;
 
 function expandHome(p: string): string {
@@ -298,14 +309,28 @@ function mcpServers(raw: any): McpUpstream[] {
     };
     if (m?.read_only !== true) continue;
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(name) || name.includes("__") || name === "hib") fail("the name must be 1-32 letters, digits, - or _, without __, and not hib");
-    let url: URL;
-    try {
-      url = new URL(String(m.url ?? ""));
-    } catch {
-      return fail("url must be an http(s) URL");
+    if ((m.url === undefined) === (m.command === undefined)) fail("give url (an HTTP server) or command (a program hib runs), one of them");
+    let url: URL | undefined;
+    let command: string[] | undefined;
+    let read: string[] | undefined;
+    if (m.url !== undefined) {
+      try {
+        url = new URL(String(m.url));
+      } catch {
+        return fail("url must be an http(s) URL");
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") fail("url must be an http(s) URL");
+      if (url.username || url.password) fail("put the credential in token_file or token_env, not in the url");
+      if (m.read !== undefined) fail("read goes with command: an HTTP server reads what it likes");
+    } else {
+      // An argv array, never a shell line. ~ is expanded in every element, so a path argument can use it.
+      if (!Array.isArray(m.command) || !m.command.length || !m.command.every((a: unknown) => typeof a === "string" && a)) fail('command must be a list like ["aib", "mcp", "--db", "~/.aib/aib.db"]');
+      command = m.command.map((a: string) => expandHome(a));
+      if (m.read !== undefined && (!Array.isArray(m.read) || !m.read.every((p: unknown) => typeof p === "string" && p))) fail('read must be a list of paths, like ["~/.aib"]');
+      read = (m.read ?? []).map((p: string) => expandHome(p));
+      for (const p of read!) if (!p.startsWith("/")) fail(`read paths must be absolute or start with ~: ${JSON.stringify(p)}`);
+      for (const k of ["token_file", "token_env"]) if (m[k] !== undefined) fail(`${k} is for HTTP servers; a command gets no credentials from hib`);
     }
-    if (url.protocol !== "http:" && url.protocol !== "https:") fail("url must be an http(s) URL");
-    if (url.username || url.password) fail("put the credential in token_file or token_env, not in the url");
     if (m.token_file !== undefined && m.token_env !== undefined) fail("use token_file or token_env, not both");
     if (m.token_key !== undefined && m.token_file === undefined) fail("token_key needs token_file");
     for (const k of ["token_file", "token_key", "token_env"]) if (m[k] !== undefined && (typeof m[k] !== "string" || !m[k])) fail(`${k} must be a non-empty string`);
@@ -316,7 +341,8 @@ function mcpServers(raw: any): McpUpstream[] {
     if (m.server !== undefined && (typeof m.server !== "string" || !m.server)) fail("server must be the name the server reports (serverInfo.name)");
     out.push({
       name,
-      url: url.href,
+      ...(url ? { url: url.href } : {}),
+      ...(command ? { command, read } : {}),
       ...(m.token_file ? { tokenFile: expandHome(m.token_file) } : {}),
       ...(m.token_key ? { tokenKey: m.token_key } : {}),
       ...(m.token_env ? { tokenEnv: m.token_env } : {}),

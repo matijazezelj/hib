@@ -21,7 +21,8 @@ import { categoryFor, columnsToHide, pseudonymizeWithSpans, tokenFor } from "../
 import { DATA_RULE_NOTE, dataBlockEventReason, rawDataCommand } from "./datarules";
 import { readdirSync, statSync } from "node:fs";
 import type { McpUpstream } from "../config";
-import { cutResult, exposedName, McpClient, readOnlyTools, resultParts, type UpstreamTool } from "./mcp-upstream";
+import { cutResult, exposedName, McpClient, readOnlyTools, resultParts, StdioMcpClient, type UpstreamTool } from "./mcp-upstream";
+import { sandboxedCommand } from "./mcp-sandbox";
 
 export type DriverFactory = (provider: string) => AgentDriver | null;
 
@@ -101,10 +102,11 @@ export function denyData(base: Sandbox, dir: string, platform = process.platform
   const root = realpathSync(dir); // Seatbelt matches resolved paths (/tmp is /private/tmp)
   if (platform === "darwin")
     return {
+      ...base,
       denyRead: [...base.denyRead, ...DATA_EXTS.map((x) => `${root}/**/*.${x}`), `${root}/**/*.json`],
       allowRead: [...CONFIG_JSON.map((n) => `${root}/**/${n}`), `${root}/**/node_modules/**/*.json`],
     };
-  return { denyRead: [...base.denyRead, ...dataFilesIn(root)] };
+  return { ...base, denyRead: [...base.denyRead, ...dataFilesIn(root)] };
 }
 
 /** Data files under root (absolute, real paths). Throws when the folder can't be listed completely. */
@@ -241,6 +243,7 @@ interface McpState {
   vault: Vault;
   tools: Map<string, { server: McpUpstream; tool: UpstreamTool; client: McpClient }>; // by exposed name (<server>__<tool>)
   calls: number[]; // when recent calls ran, for the per-minute budget
+  clients: McpClient[]; // closed with the state: a stdio server's process lives as long as its session's CLI
 }
 const ADVISOR_NOTE =
   "You have an `advisor` tool (from hib) backed by a model from a different AI provider. Call it before substantive work, " +
@@ -365,7 +368,7 @@ export class WorkspaceSessions {
 
   /** Stops a session's CLI and records the end of that agent session. */
   private async endLive(l: Live) {
-    this.mcp.delete(l.id);
+    this.dropMcp(l.id);
     // Written first: on daemon exit closeAll doesn't wait for the close.
     this.events.emit("session.end", this.evCtx(l.id, l.root, l.candidate), { agent: l.candidate.provider, sensitive: l.askReads });
     await l.driver.close();
@@ -553,7 +556,7 @@ export class WorkspaceSessions {
     try {
       await driver.start({ cwd: root, model: c.model, account: c.account, resume, system: sys, askReads, mcp, sandbox, denyReads: secretPaths(this.cfg).tools, session: id, scope, captureDir, ...(hideMcp.length ? { hideMcp } : {}) });
     } catch (e) {
-      this.mcp.delete(id);
+      this.dropMcp(id);
       throw e;
     }
     const l: Live = { id, root, candidate: c, driver, nativeId: resume, vault, alwaysAllow: new Set(), pending: new Map(), askReads, advisorKey, sandboxed: !!sandbox, approvedProtected: new Set(), approvedHome: new Set() };
@@ -1109,16 +1112,24 @@ export class WorkspaceSessions {
     this.emit(sessionId, { type: "advisor_mode", on });
   }
 
+  /** Forgets a session's trusted MCP state and stops its stdio servers. */
+  private dropMcp(id: string) {
+    for (const c of this.mcp.get(id)?.clients ?? []) c.close();
+    this.mcp.delete(id);
+  }
+
   /**
    * A session's trusted MCP servers, asked for their tools before the CLI starts. A server that can't be reached, has
    * no token, or offers no read-only tool is left out, and the timeline says why; the session starts anyway.
    */
   private async mcpTools(id: string, root: string, c: Candidate, vault: Vault, servers: McpUpstream[]): Promise<McpState> {
-    const state: McpState = { key: crypto.randomUUID(), root, candidate: c, vault, tools: new Map(), calls: [] };
+    this.dropMcp(id); // a restarted CLI gets fresh servers; the old ones stop
+    const state: McpState = { key: crypto.randomUUID(), root, candidate: c, vault, tools: new Map(), calls: [], clients: [] };
     this.mcp.set(id, state);
     await Promise.all(
       servers.map(async (u) => {
-        const client = new McpClient(u);
+        const client = u.command ? new StdioMcpClient(u, () => sandboxedCommand(u.command!, u.read ?? [])) : new McpClient(u);
+        state.clients.push(client);
         let note: string | undefined;
         try {
           const listed = await client.listTools();

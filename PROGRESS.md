@@ -145,6 +145,7 @@ Open findings from the 2026-10-09 audit (all low), and older ones.
   - [low] Name detection skips code-looking lines, so in a CSV row heavy with `{}`/`[]` (raw JSON in a cell that isn't an object) names aren't scanned. Decoded payloads have their string literals scanned to cover the script case.
   - [low] Detector gaps: unprefixed tokens (`hvs.`, `hf_`, `shpat_`, Datadog, Okta), `scheme://user:pass@`, compressed IPv6, 100.64/8 and 169.254/16 as internal, IBANs, cards, phone numbers, names without NER.
 - **Agent permissions**
+  - [low] `secret:<name>` in identifiers (aib's `k8s:secret:default/x`) is taken for a credential and tokenised.
   - [low] Your own Claude allow rules and PreToolUse hooks (user settings) can still decide a call before hib sees it; that's your choice, and the README says so.
   - [low] Codex `webSearch` isn't gated, only logged. Turning it off needs the right Codex config key (likely `web_search = "disabled"`, an enum with disabled/cached/indexed/live in 0.160); verify with `codex sandbox -c 'web_search="bogus"' -- true` outside a sandboxed session (it should reject the value) before setting it in `codex-driver.ts`, since a wrong key could break every Codex session.
   - [low] "Always" on a WebFetch host allows any URL/query to that host. An approved protected-file edit lets any content into that path for the rest of the turn.
@@ -177,7 +178,7 @@ Open findings from the 2026-10-09 audit (all low), and older ones.
 
 ## Next
 0. **Sensitive SecOps gaps** (from a real investigation; in priority order):
-   - **Trusted MCP follow-ups:** stdio servers (the daemon would start them, ideally under the analyze sandbox profile). OIB's live test of the Redis incident through hib passed (0.5.0).
+   - **Trusted MCP follow-ups:** stdio servers are built (branch `feat/mcp-stdio`, 2026-12-05): per session, in bwrap/Seatbelt with no network, no writes and only `read` paths; checked live with aib's `aib mcp` (Claude called stats/audit/spof without prompts). Unchecked on macOS outside CI. The guard reads ids like `k8s:secret:default/orphan-secret` as a secret and tokenises the name (safe, but the agent can't name the node).
    - Names that appear only in free text in a Read copy need name detection, which the copy doesn't run (`allowDecision` is synchronous; `nerScan` with the cell spans from `pseudonymizeWithSpans` would slot in once it isn't).
 1. **Name detection gaps** (measured, see Known issues): the capitalised-first-word false positives; then decide whether CI should cache the model (keyed on `NER_REVISION`) so the metrics test runs there. After that, **query-aware column minimization** for `hib ask -f` / analyze: send only the columns the question needs.
 2. **Push and check CI.** Several things can't run in a sandboxed Claude session and are checked only by CI (or `bun test` on your machine): the server tests (browser sessions, forget refused), the Linux bubblewrap tests, and the macOS analysis Seatbelt profile (the "sandboxed run" tests). Confirm both jobs pass. If the macOS "sandboxed run" tests fail with EPERM on `tsconfig.json` or `package.json`, bun walked up to the repo root (now under the `/Users` deny): add literal allows for those two files in `seatbelt()`, don't re-allow the repo.

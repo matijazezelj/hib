@@ -997,6 +997,53 @@ describe("session scope ([events] session_scope)", () => {
   });
 });
 
+const canSandbox = (process.platform === "linux" && !!Bun.which("bwrap")) || (process.platform === "darwin" && !!Bun.which("sandbox-exec"));
+const FAKE_STDIO = join(import.meta.dir, "helpers", "fake-mcp-stdio.ts");
+
+describe.skipIf(!canSandbox)("trusted read-only MCP servers over stdio", () => {
+  beforeEach(() => {
+    engine.cfg.mcp = [{ name: "lab", command: [process.execPath, FAKE_STDIO], read: [join(import.meta.dir, "helpers")], sensitive: false, tools: ["echo", "wipe"], server: "fake-stdio" }];
+  });
+
+  test("same gates as HTTP: listed tools AND readOnlyHint, results guarded; the process ends with the session", async () => {
+    let listed: any, echoed: any, refused: any;
+    script.current = async (_t, d) => {
+      const o = d.started[0]!;
+      const call = (m: string, p: any) => sessions.mcpCall(o.mcp!.env.HIB_SESSION!, o.mcp!.env.HIB_MCP_KEY!, m, p);
+      listed = await call("tools/list", {});
+      echoed = await call("tools/call", { name: "lab__echo", arguments: { q: "x" } });
+      refused = await call("tools/call", { name: "lab__wipe" });
+    };
+    const r = await turn("hi");
+    const o = drivers[0]!.started[0]!;
+    expect(o.hideMcp).toEqual(["lab"]);
+    expect(listed.tools.map((t: any) => t.name)).toEqual(["lab__echo"]); // wipe isn't read-only; probe/hang/crash aren't listed
+    const text = echoed.content[0].text;
+    expect(text).toContain('"q":"x"');
+    expect(text).not.toContain("marko");
+    expect(text).not.toContain("10.1.2.3");
+    expect(text).not.toContain("ivana@acme-corp.hr");
+    expect(text).not.toContain("SECRET-STDERR"); // stderr is never shown
+    expect(refused.content[0].text).toContain("hib refused lab__wipe");
+    expect(logged("tool.permission")).toEqual([
+      expect.objectContaining({ tool: "mcp__hib__lab__echo", mcp_server: "lab", decision: "allow", decided_by: "policy" }),
+      expect.objectContaining({ tool: "mcp__hib__lab__wipe", mcp_server: "lab", decision: "deny", decided_by: "policy" }),
+    ]);
+    const st = (sessions as any).mcp.get(r.sid);
+    const client = [...st.tools.values()][0].client;
+    expect(client.proc).toBeDefined();
+    await sessions.close(r.sid);
+    expect((sessions as any).mcp.get(r.sid)).toBeUndefined();
+    expect(client.proc).toBeUndefined();
+  });
+
+  test("a server reporting another name offers nothing, and the timeline says why", async () => {
+    engine.cfg.mcp[0]!.server = "aib";
+    const r = await turn("hi");
+    expect(r.events.find((e) => e.type === "mcp_note")).toMatchObject({ server: "lab", text: expect.stringContaining('reports itself as "fake-stdio"') });
+  });
+});
+
 describe("trusted read-only MCP servers", () => {
   let f: ReturnType<typeof fakeMcp>;
   beforeEach(() => {

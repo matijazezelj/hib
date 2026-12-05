@@ -99,9 +99,9 @@ export interface CallResult {
 const MAX_REPLY = 8_000_000; // characters of one reply; anything larger is refused, not parsed
 
 export class McpClient {
-  private sid?: string;
+  protected sid?: string;
   serverName?: string; // serverInfo.name from initialize
-  private ready?: Promise<void>;
+  protected ready?: Promise<void>;
   private nextId = 1;
 
   constructor(
@@ -110,14 +110,14 @@ export class McpClient {
     private fetchImpl: typeof fetch = fetch,
   ) {}
 
-  private async post(body: unknown, timeoutMs: number): Promise<{ status: number; msg?: any }> {
+  protected async post(body: unknown, timeoutMs: number): Promise<{ status: number; msg?: any }> {
     const token = this.token();
     const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream" };
     if (token) headers.authorization = `Bearer ${token}`;
     if (this.sid) headers["mcp-session-id"] = this.sid;
     let r: Response;
     try {
-      r = await this.fetchImpl(this.upstream.url, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
+      r = await this.fetchImpl(this.upstream.url!, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
     } catch (e: any) {
       throw new Error(e?.name === "TimeoutError" ? `no answer in ${timeoutMs / 1000} s` : "can't be reached");
     }
@@ -179,6 +179,137 @@ export class McpClient {
 
   callTool(name: string, args: unknown, timeoutMs = 120_000): Promise<CallResult> {
     return this.rpc("tools/call", { name, arguments: args ?? {} }, timeoutMs);
+  }
+
+  /** Releases what the client holds (nothing for HTTP). */
+  close(): void {}
+}
+
+/**
+ * The same client over stdio: hib starts the server's command for one session, in an OS sandbox (mcp-sandbox.ts), and
+ * talks JSON-RPC to it one message per line. The process starts on first use and again after it exits or stops
+ * answering; the session's end closes its stdin and kills it if it lingers. Its stderr is read and dropped (never
+ * shown to the agent: it isn't guarded and can hold anything). Requests from the server (sampling, roots) get "not
+ * supported": hib offers it nothing.
+ */
+export class StdioMcpClient extends McpClient {
+  private proc?: { stdin: { write(s: string): unknown; end(): unknown }; kill(sig?: number): void; exited: Promise<number> };
+  private pending = new Map<number | string, (msg: any) => void>();
+  private closed = false;
+
+  constructor(
+    upstream: McpUpstream,
+    private start: () => { argv: string[]; env: Record<string, string> },
+    private spawn: (argv: string[], env: Record<string, string>) => { stdin: any; stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array>; kill(sig?: number): void; exited: Promise<number> } = (argv, env) =>
+      Bun.spawn(argv, { cwd: "/", env, stdin: "pipe", stdout: "pipe", stderr: "pipe" }) as any,
+  ) {
+    super(upstream, () => undefined);
+  }
+
+  private launch() {
+    if (this.closed) throw new Error("closed");
+    const { argv, env } = this.start(); // throws when there's no sandbox or the program is missing: the session's note says why
+    const p = this.spawn(argv, env);
+    const write = (s: string) => {
+      p.stdin.write(s);
+      (p.stdin as any).flush?.();
+    };
+    const exited = p.exited; // one promise: Bun's getter may hand out a new one each time
+    const proc = { stdin: { write, end: () => p.stdin.end?.() }, kill: (sig?: number) => p.kill(sig), exited };
+    this.proc = proc;
+    void (async () => {
+      const dec = new TextDecoder();
+      let buf = "";
+      for await (const chunk of p.stdout as any) {
+        buf += dec.decode(chunk, { stream: true });
+        if (buf.length > MAX_REPLY && !buf.includes("\n")) {
+          this.fail(`replied with more than ${MAX_REPLY / 1_000_000} MB`);
+          p.kill();
+          return;
+        }
+        let nl: number;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (line) this.onLine(line, write);
+        }
+      }
+    })().catch(() => {});
+    void (async () => {
+      for await (const _ of p.stderr as any) {
+      }
+    })().catch(() => {});
+    void exited.then((code) => {
+      if (this.proc !== proc) return; // already replaced (killed after a timeout)
+      this.proc = undefined;
+      this.ready = undefined; // the next call starts it again and initialises it
+      this.fail(`exited (code ${code})`);
+    });
+  }
+
+  private onLine(line: string, write: (s: string) => void) {
+    let m: any;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      return; // not JSON-RPC (a stray print): ignored
+    }
+    for (const msg of [m].flat()) {
+      if (msg?.method !== undefined) {
+        if (msg.id !== undefined) write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "not supported by hib" } }) + "\n");
+        continue;
+      }
+      const done = this.pending.get(msg?.id);
+      if (done) {
+        this.pending.delete(msg.id);
+        done(msg);
+      }
+    }
+  }
+
+  private fail(why: string) {
+    const all = [...this.pending.values()];
+    this.pending.clear();
+    for (const done of all) done({ error: { message: why } });
+  }
+
+  protected override async post(body: any, timeoutMs: number): Promise<{ status: number; msg?: any }> {
+    if (!this.proc) this.launch();
+    const line = JSON.stringify(body) + "\n";
+    if (body.id === undefined) {
+      this.proc!.stdin.write(line);
+      return { status: 202 };
+    }
+    const reply = new Promise<any>((resolve) => this.pending.set(body.id, resolve));
+    this.proc!.stdin.write(line);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), timeoutMs)));
+    const msg = await Promise.race([reply, timeout]);
+    clearTimeout(timer);
+    if (msg === "timeout") {
+      // Stuck: kill it; the next call starts a fresh one.
+      this.pending.delete(body.id);
+      this.proc?.kill(9);
+      this.proc = undefined; // forgotten now, not when it exits: the next call must not write to the dying one
+      this.ready = undefined;
+      this.fail("restarted after a timeout");
+      throw new Error(`no answer in ${timeoutMs / 1000} s`);
+    }
+    if (msg?.error && msg.id === undefined) throw new Error(String(msg.error.message)); // our own failure (exited, too big)
+    return { status: 200, msg };
+  }
+
+  override close() {
+    this.closed = true;
+    const p = this.proc;
+    this.proc = undefined;
+    this.fail("closed");
+    if (!p) return;
+    try {
+      p.stdin.end();
+    } catch {}
+    const t = setTimeout(() => p.kill(9), 2_000);
+    void p.exited.then(() => clearTimeout(t));
   }
 }
 

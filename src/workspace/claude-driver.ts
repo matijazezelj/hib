@@ -109,7 +109,7 @@ export function claudeLaunch(opts: StartOptions): { args: string[]; env: Record<
   // the workspace they may write.
   const allowWrite = opts.captureDir ? { allowWrite: [opts.captureDir] } : {};
   const sandbox = opts.sandbox
-    ? { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead: opts.sandbox.denyRead, ...(opts.sandbox.allowRead ? { allowRead: opts.sandbox.allowRead } : {}), ...allowWrite }, network: { allowedDomains: [] } }
+    ? { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead: opts.sandbox.denyRead, ...(opts.sandbox.allowRead ? { allowRead: opts.sandbox.allowRead } : {}), ...(opts.sandbox.denyWrite?.length ? { denyWrite: opts.sandbox.denyWrite } : {}), ...allowWrite }, network: { allowedDomains: [] } }
     : undefined;
   if (opts.captureDir) {
     // The file tools can't read raw output there (a command can: its own output is captured and guarded in turn), and

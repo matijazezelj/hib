@@ -26,6 +26,7 @@ export interface ChatInput {
   model?: string; // "hib/auto" | "hib/chat" | "hib/code" | "hib/review" | explicit "claude@work/sonnet"
   mode?: Mode;
   cwd?: string;
+  client?: string; // the caller's X-Hib-Client label (e.g. "aib"), already checked; shown in the egress log and events
   arena?: boolean; // force head-to-head
   allowArena?: boolean; // let arenaRate trigger one (only for UIs that can show it)
   solo?: boolean; // exactly one model: no advisor, arena or failover to another vendor
@@ -83,6 +84,7 @@ interface RunCtx {
   part: "primary" | "revision" | "advisor" | "arena";
   explicit?: boolean;
   guard?: string; // the guard's summary for this request, kept with the egress record
+  client?: string;
 }
 
 interface RunResult {
@@ -129,10 +131,10 @@ export class Engine {
   }
 
   /** Egress log for router requests: exactly what each model call sent (already redacted), and to whom. */
-  private recordEgress(runId: string | null, part: string, c: Candidate, outbound: Message[], cwd: string | undefined, guard: string | undefined) {
+  private recordEgress(runId: string | null, part: string, c: Candidate, outbound: Message[], cwd: string | undefined, guard: string | undefined, client?: string) {
     const text = outbound.map((m) => `<${m.role}>\n${m.content}`).join("\n\n");
-    this.db.run("INSERT INTO egress(ts, run_id, part, cwd, model, account, guard, chars, text) VALUES (?,?,?,?,?,?,?,?,?)", [
-      Date.now(), runId, part, cwd ?? null, c.id, c.account.id, guard ?? null, text.length, text.slice(0, 500_000),
+    this.db.run("INSERT INTO egress(ts, run_id, part, cwd, model, account, guard, chars, text, client) VALUES (?,?,?,?,?,?,?,?,?,?)", [
+      Date.now(), runId, part, cwd ?? null, c.id, c.account.id, guard ?? null, text.length, text.slice(0, 500_000), client ?? null,
     ]);
   }
 
@@ -140,7 +142,7 @@ export class Engine {
     const where = opts.run ? "WHERE run_id = ?" : opts.cwd ? "WHERE cwd = ?" : "";
     const args = opts.run ? [opts.run] : opts.cwd ? [opts.cwd] : [];
     return this.db
-      .query(`SELECT id, ts, run_id, part, cwd, model, account, guard, chars, substr(text, CASE WHEN instr(text, '<user>') > 0 THEN instr(text, '<user>') ELSE 1 END, 400) AS head FROM egress ${where} ORDER BY id DESC LIMIT ?`)
+      .query(`SELECT id, ts, run_id, part, cwd, model, account, guard, chars, client, substr(text, CASE WHEN instr(text, '<user>') > 0 THEN instr(text, '<user>') ELSE 1 END, 400) AS head FROM egress ${where} ORDER BY id DESC LIMIT ?`)
       .all(...args, opts.limit ?? 20) as any[];
   }
 
@@ -346,7 +348,7 @@ export class Engine {
     const ner = plan.route.level === "minimal" ? undefined : await this.ner(messages.map((m) => m.content), textCells);
     const insp = inspect(messages, plan.route, this.cfg, { cwd: input.cwd, vault, ner, exempt });
     yield { type: "guard", findings: insp.findings, action: insp.blocked ? "block" : insp.decision.action, reasons: insp.blocked ? [insp.blocked] : insp.decision.reasons };
-    const evCtx = { mode: "router" as const, route: cls, model: plan.ordered[0]!.id, account: plan.ordered[0]!.account.id, workspace: input.cwd };
+    const evCtx = { mode: "router" as const, route: cls, model: plan.ordered[0]!.id, account: plan.ordered[0]!.account.id, workspace: input.cwd, client: input.client };
     if (insp.blocked) {
       this.guardEvent(evCtx, "rejected", "policy", insp.findings, [insp.blocked]);
       return yield { type: "error", message: `blocked: ${insp.blocked}` };
@@ -404,7 +406,7 @@ export class Engine {
     this.noteRetry(promptHash);
 
     const guardSummary = `${Object.entries(insp.findings).map(([k, v]) => `${k}×${v}`).join(" ") || "no findings"} → ${insp.decision.action === "ask" ? "approved by you" : "redacted"}`;
-    const base = { cls, mode: plan.route.mode, cwd: input.cwd, vault, signal, conversationId, promptHash, guard: guardSummary };
+    const base = { cls, mode: plan.route.mode, cwd: input.cwd, vault, signal, conversationId, promptHash, guard: guardSummary, client: input.client };
     const wantArena = !input.solo && !explicit && plan.ordered.length >= 2 && (input.arena || (input.allowArena && Math.random() < this.cfg.arenaRate));
     let finalText: string;
     let finalRun: string;
@@ -509,7 +511,7 @@ export class Engine {
   private async *stream(x: RunCtx): AsyncGenerator<HibEvent, RunResult> {
     const { c, runId, outbound, cls, mode, cwd, vault, signal, conversationId, promptHash, part, explicit } = x;
     const started = Date.now();
-    this.recordEgress(runId, part, c, outbound, x.cwd, x.guard);
+    this.recordEgress(runId, part, c, outbound, x.cwd, x.guard, x.client);
     this.db.run("INSERT INTO runs(id, ts, conversation_id, class, model, account, mode, pipeline, status, prompt_hash, explicit) VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
       runId, started, conversationId ?? null, cls, c.id, c.account.id, mode, part, "running", promptHash, explicit ? 1 : 0,
     ]);
