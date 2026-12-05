@@ -40,7 +40,7 @@ hib daemon status    # or: stop
 
 There is one background daemon, which logs to `~/.hib/daemon.log`. `hib` and `hib serve` start it if needed and register the folder you're in. Turns run inside the daemon, so the terminal and any browser tabs are views of the same live session. Start a task in the terminal and approve its edits in the browser, or the other way round. Closing a view doesn't stop the agent; Esc, `/stop` or the Stop button does.
 
-Any OpenAI client can use the router: set `OPENAI_BASE_URL=http://127.0.0.1:4141/v1` and `OPENAI_API_KEY=$(cat ~/.hib/token)`, and use the model `hib/auto`. A tool calling it can name itself with `X-Hib-Client: <label>` (1-32 characters of `a-z0-9_-`; aib sends `aib`): the label is kept with the egress records and on the security events as `client`. Anyone with the token can send any label, so it says who claims to call, not who does. When the guard wants your approval before sending, the request waits for it (in the web UI or terminal) up to `approvalTimeoutSec`, 300 s by default; unanswered, a non-streaming caller gets HTTP 502 `not sent: approval rejected or timed out`.
+Any OpenAI client can use the router: set `OPENAI_BASE_URL=http://127.0.0.1:4141/v1` and `OPENAI_API_KEY=$(cat ~/.hib/token)`, and use the model `hib/auto`. A tool calling it can name itself with `X-Hib-Client: <label>` (1-32 characters of `a-z0-9_-`; `aib advise` from aib 1.6.0 sends `aib`): the label is kept with the egress records and on the security events as `client`. Anyone with the token can send any label, so it says who claims to call, not who does. When the guard wants your approval before sending, the request waits for it (in the web UI or terminal) up to `approvalTimeoutSec`, 300 s by default; unanswered, a non-streaming caller gets HTTP 502 `not sent: approval rejected or timed out`.
 
 ## Workspace (terminal and browser)
 
@@ -171,6 +171,10 @@ sensitive = true                                     # also offer it in sensitiv
 ### Using OIB
 
 OIB serves Grafana's MCP (Loki, Prometheus, Tempo) read-only on `127.0.0.1:3030`. Add the block above to `~/.hib/config.toml`, with `token_file` pointing at OIB's `mcp/secrets/mcp.env` and `tools` listing the tools you want the agent to have, and restart the daemon (`hib daemon stop`). In a hib session the agent then has `mcp__hib__oib__query_loki_logs`, `mcp__hib__oib__query_prometheus`, `mcp__hib__oib__search_tempo_traces` and the rest, with results tokenised. If you registered OIB in `~/.claude.json` too, hib sessions ignore that entry.
+
+### Using aib
+
+aib 1.6.0 or later serves its asset graph (infrastructure from Terraform, Kubernetes and Compose scans, among others) as a stdio MCP server, `aib mcp`, and needs hib 0.6.0 or later. Scan into a database first (`aib --db ~/.aib/aib.db scan auto <path>`), add the `[mcp.aib]` block above to `~/.hib/config.toml` (`aib` on the daemon's PATH, or its absolute path in `command`), and restart the daemon. The agent then has `mcp__hib__aib__stats`, `__audit`, `__spof`, `__impact` and the rest, run in hib's sandbox with results guarded. The other direction, `aib advise`, sends a summary of the graph through hib's router (`--model hib/chat` for a single model call; `hib/auto` may add an advisor review and a revision).
 
 ## Analysing data without sending it
 
