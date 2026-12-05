@@ -9,7 +9,7 @@ _Last updated: 2026-12-05_
 
 hib is usable day to day: a local daemon, a terminal agent (`hib`), a web workspace (`hib serve`), a multi-model chat, and an
 OpenAI-compatible router, all over the Claude Code and Codex subscription CLIs. CI runs typecheck and `bun test` (544 tests, plus the name metrics where the model is installed;
-2 of them Linux-only) on Ubuntu and macOS. The current release is v0.5.0; `CHANGELOG.md` lists what each version changed.
+2 of them Linux-only) on Ubuntu and macOS. The current release is v0.5.1; `CHANGELOG.md` lists what each version changed.
 
 A full security audit ran on 2026-10-09 (daemon surface, agent permissions, guard/egress, analyze/plugins/web). All of
 its high and medium findings are fixed (below), except one part noted under Known issues. The low ones are open, under
