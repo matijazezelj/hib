@@ -73,6 +73,16 @@ function lowercasePieces(seg: Segment): Segment[] {
   return out;
 }
 
+/** ALL-CAPS stretches inside a segment (a subject line, an alert title), judged per clause like lowercasePieces. */
+function capsPieces(seg: Segment): Segment[] {
+  const out: Segment[] = [];
+  for (const m of seg.text.matchAll(/[^",;:|\t()]+/g)) {
+    const letters = m[0].replace(/[^\p{L}]/gu, "");
+    if ((m[0].match(/(?<![\p{L}\p{N}])\p{Lu}{2,}(?![\p{L}\p{N}])/gu) ?? []).length >= 2 && !/\p{Ll}/u.test(letters)) out.push({ start: seg.start + m.index!, text: m[0] });
+  }
+  return out;
+}
+
 export interface RawToken {
   entity: string; // B-PER, I-ORG, …
   word: string; // "Ivan", "##vač"
@@ -162,12 +172,12 @@ export function spreadNames(text: string, names: Iterable<string>): Finding[] {
 // A file name, URL or path (`_3077649_-_ivana_babic_learner_-_….pdf`): words joined by _ or -, percent escapes, a scheme,
 // or several path segments. The model reads such text as one unknown token, so it gets a readable copy.
 const RUN = /[^\s"'`<>()[\]{},;|]{6,}/g;
-const SLUGGY = /[\p{L}\p{N}](?:[_-]+|%[0-9A-Fa-f]{2}|\+)[\p{L}\p{N}]|:\/\/|\/[^/]*\p{L}{2}[^/]*\/[^/]*\p{L}{2}/u;
+const SLUGGY = /[\p{L}\p{N}](?:[_-]+|%[0-9A-Fa-f]{2}|\+)[\p{L}\p{N}]|:\/\/|\/[^/]*\p{L}{2}[^/]*\/[^/]*\p{L}{2}|\\[^\\]*\p{L}{2}[^\\]*\\[^\\]*\p{L}{2}/u;
 const MAX_RUN = MAX_PIECE; // longer runs aren't file names; base64 and the like
 
 /**
- * A readable copy of a slug for the model: separators become spaces, percent escapes are decoded and each word is
- * title-cased. `from[i]`/`to[i]` are the run offsets character i of the copy came from.
+ * A readable copy of a slug for the model: separators and camelCase joins become spaces, percent escapes are decoded and
+ * each word is title-cased. `from[i]`/`to[i]` are the run offsets character i of the copy came from.
  */
 export function deslug(run: string): { text: string; from: number[]; to: number[] } {
   let text = "";
@@ -193,6 +203,7 @@ export function deslug(run: string): { text: string; from: number[]; to: number[
       }
     }
     const c = run[i]!;
+    if (/\p{Lu}/u.test(c) && /\p{Ll}/u.test(run[i - 1] ?? "")) put(" ", i, i); // camelCase: TomislavJuric -> Tomislav Juric
     put(/[\p{L}\p{N}]/u.test(c) ? c : " ", i, i + 1);
     i++;
   }
@@ -298,17 +309,24 @@ export async function nerScan(text: string, model: Infer, opts: NerOptions = {})
       break;
     }
     // Pass 1: the text as written. Pass 2: lowercase stretches title-cased, since the cased model needs capitals.
-    const passes: [Segment, string, number, boolean][] = [[seg, seg.text, opts.minScore ?? 0.6, false]];
-    for (const piece of lowercasePieces(seg)) passes.push([piece, piece.text.replace(/(?<![\p{L}\p{N}])\p{Ll}/gu, (c) => c.toUpperCase()), 0.9, true]);
-    for (const [where, input, min, caseless] of passes) {
+    // Pass 3: ALL-CAPS stretches title-cased ("ACCOUNT FOR MARKO HORVAT DISABLED"); only people are taken from it,
+    // since a capitalised acronym ("VPN", "SMB") read as a word is a company or place more often than not.
+    const passes: [Segment, string, number, "as-is" | "lower" | "caps"][] = [[seg, seg.text, opts.minScore ?? 0.6, "as-is"]];
+    for (const piece of lowercasePieces(seg)) passes.push([piece, piece.text.replace(/(?<![\p{L}\p{N}])\p{Ll}/gu, (c) => c.toUpperCase()), 0.9, "lower"]);
+    for (const piece of capsPieces(seg)) passes.push([piece, piece.text.replace(/\p{Lu}+/gu, (w) => w[0] + w.slice(1).toLowerCase()), 0.9, "caps"]);
+    for (const [where, input, min, how] of passes) {
       let cursor = 0;
       for (const e of mergeTokens(await infer(input))) {
         if (e.score < min || !LABEL[e.label]) continue;
-        const at = locate(where.text, e.text, cursor, caseless);
+        if (how === "caps" && e.label !== "PER") continue;
+        const at = locate(where.text, e.text, cursor, how !== "as-is");
         if (!at) continue;
         cursor = at[1];
-        // The title-cased pass exists for names typed in lowercase; anything capitalised was pass 1's call.
-        if (caseless && /\p{Lu}/u.test(where.text.slice(at[0], at[1]))) continue;
+        const span = where.text.slice(at[0], at[1]);
+        // The title-cased passes are for names typed in lowercase or capitals; a name written normally was pass 1's
+        // call. A name typed half lowercase ("Sarah connor") is this pass's: pass 1 saw only "Sarah".
+        if (how === "lower" && !/(?<![\p{L}\p{N}])\p{Ll}/u.test(span)) continue;
+        if (how === "caps" && /\p{Ll}/u.test(span)) continue;
         add(where.start + at[0], where.start + at[1], LABEL[e.label]!);
       }
     }

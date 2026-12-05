@@ -42,6 +42,20 @@ describe("nerFindings", () => {
     const f = await nerFindings(text, fakeInfer);
     expect(f.map((x) => x.value).sort()).toEqual(["luka novak", "pula"]);
   });
+  test("ALL-CAPS text: a title-cased pass finds people, and only people", async () => {
+    const text = "URGENT: ACCOUNT FOR MARIJA HORVAT DISABLED IN ZAGREB";
+    const f = await nerFindings(text, fakeInfer);
+    expect(f.map((x) => [x.value, x.category])).toEqual([["MARIJA HORVAT", "PERSON"]]);
+  });
+  test("a name typed half lowercase is found whole", async () => {
+    const f = await nerFindings("cc Luka novak on the next update", fakeInfer);
+    expect(f.map((x) => x.value)).toEqual(["Luka novak"]);
+  });
+  test("a camelCase name in a Windows path is found", async () => {
+    const text = "The share \\\\fs01\\home\\IvanaBabic\\Documents is world-readable.";
+    const f = await nerFindings(text, fakeInfer);
+    expect(f.map((x) => x.value)).toEqual(["IvanaBabic"]);
+  });
   test("names inside code are left alone", async () => {
     expect(await nerFindings("```\nconst who = 'Marija Horvat';\n```", fakeInfer)).toEqual([]);
   });

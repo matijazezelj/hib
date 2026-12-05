@@ -26,17 +26,18 @@ if (!installed) console.log(`names-metrics: skipped, no NER model in ${dir} (hib
  * hidden by regex + NER, at most `nerMiss` not fully covered by NER alone (so a path or URL rule can't mask an NER
  * regression), at most `fp` PERSON findings on text that isn't a person. Set from the measured numbers plus one of
  * slack, since the quantised model can differ by a token across CPUs. Groups not listed are reported, not gated.
- * Baseline (2026-12-05, linux-arm64): 77 of 82 gated names hidden, 3 PERSON false positives ("Molim", "Lozinku",
- * "Пароль": a capitalised first word), none on the negative texts.
+ * Measured 2026-12-05 on linux-arm64: 80 of 82 gated names hidden (misses: a Greek and an Arabic name), 3 PERSON false
+ * positives ("Molim", "Lozinku", "Пароль": a capitalised first word), none on the negative texts. Before the ALL-CAPS,
+ * half-lowercase and camelCase-path passes it was 77 of 82.
  */
 const GATE: Record<string, { miss: number; nerMiss: number; fp: number }> = {
   cased: { miss: 1, nerMiss: 1, fp: 3 },
   lower: { miss: 1, nerMiss: 1, fp: 1 },
-  oddcase: { miss: 3, nerMiss: 3, fp: 1 },
+  oddcase: { miss: 1, nerMiss: 1, fp: 1 },
   scripts: { miss: 3, nerMiss: 3, fp: 2 },
   clients: { miss: 1, nerMiss: 1, fp: 1 },
   logs: { miss: 1, nerMiss: 1, fp: 1 },
-  slugs: { miss: 2, nerMiss: 2, fp: 1 },
+  slugs: { miss: 1, nerMiss: 1, fp: 1 },
   negative: { miss: 0, nerMiss: 0, fp: 1 },
 };
 
