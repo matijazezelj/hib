@@ -23,7 +23,7 @@
   "dependencies": {
     "@huggingface/transformers": "3",
     "@xterm/addon-fit": "0.10",
-    "@xterm/xterm": "5",
+    "@xterm/xterm": "6",
     "ink": "6",
     "react": "19",
     "react-dom": "19",
