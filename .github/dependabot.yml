@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # bun.lock (Dependabot's bun ecosystem). Minor and patch updates come as one PR a week; majors one by one, since
+  # @huggingface/transformers runs name detection and react/ink the UIs. Security updates skip the cooldown.
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14  # wait 2 weeks after a release before proposing it
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14  # wait 2 weeks after a release before proposing it
+    open-pull-requests-limit: 5
