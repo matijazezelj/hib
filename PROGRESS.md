@@ -3,7 +3,7 @@
 Where hib stands and what to do next. Agents working here: read this first, and update it when you finish a piece of work.
 hib itself sends this file with the first message of every fresh workspace session.
 
-_Last updated: 2026-11-18_
+_Last updated: 2026-12-05_
 
 ## Where it stands
 
@@ -39,7 +39,7 @@ Known issues and in order under Next.
   - **Read/Grep vs data files: CLI-enforced, not OS-enforced.** Claude's file tools run outside the sandbox. The pseudonymised copy depends on Claude routing every Read/Grep through hib's permission prompt (`--permission-mode manual`, `ask` rules), and on hib's path checks (symlinks by target, case-insensitive). Not host-level containment.
   - Text you edit in a guard approval gets the secret block and name detection again.
   - **Trusted read-only MCP servers** (2026-11-18, branch `feat/mcp-proxy`; for OIB's Grafana MCP). `[mcp.<name>]` in config.toml with `read_only = true`. The daemon is the MCP client (streamable HTTP, bearer token from a file or env var, never given to the agent); the CLI gets `hib-mcp.ts` with a per-session key (`POST /ws/mcp`). Only `readOnlyHint` tools, narrowed by `tools` globs; no prompts, `tool.permission` with `decided_by: "policy"` and `mcp_server`; other names refused in the daemon. Results guarded per JSON value and per part with the session vault (person keys and OTLP person attributes tokenised whole; metric, span and service names readable), text only, 60k cap before name detection; arguments restored. `sensitive = true` offers it in sensitive folders. The CLI's own same-named server is denied (Claude) or disabled (Codex, if defined). Also fixed: later turns now use the live session's vault, so tokens minted mid-turn by Read copies, command output and MCP restore in the answer. Design notes in `docs/design-sensitive-mcp-and-commands.md`, "(a) as built".
-  - **Command output is guarded** (2026-11-17). Each allowed command runs as `( cmd ) > capture 2>&1; printf '[exit N]'`, and hib's PostToolUse hook (registered over the control channel, so it runs in the daemon) gives the agent the capture file's text after the guard, name detection and the vault's known values. Fails closed: a failing, killed or unhooked command shows only its exit status. No session without `hooks_applied`. Checked live on Linux and in `test/manual/output-guard-probe.ts` (rerun after Claude Code upgrades; unchecked on macOS). Merged (PR #26), not yet released. Commands now run in their own subshell (no `cd`/`export` carry-over); placeholders in commands still aren't restored, and names pass raw without name detection. Design and limits in `docs/design-sensitive-mcp-and-commands.md`, "(b) as built".
+  - **Command output is guarded** (2026-11-17). Each allowed command runs as `( cmd ) > capture 2>&1; printf '[exit N]'`, and hib's PostToolUse hook (registered over the control channel, so it runs in the daemon) gives the agent the capture file's text after the guard, name detection and the vault's known values. Fails closed: a failing, killed or unhooked command shows only its exit status. No session without `hooks_applied`. Checked live on Linux and in `test/manual/output-guard-probe.ts` (rerun after Claude Code upgrades; unchecked on macOS). Released in 0.5.0 (PR #26). Commands now run in their own subshell (no `cd`/`export` carry-over); placeholders in commands still aren't restored, and names pass raw without name detection. Design and limits in `docs/design-sensitive-mcp-and-commands.md`, "(b) as built".
   - Checked live: with a data file in the Claude sandbox's `denyRead`, Read still reaches hib and the redirect to the pseudonymised copy works (the sandbox doesn't apply to Claude's file tools).
   - When a policy is inherited (a parent of a sensitive folder, or a subfolder), the terminal banner and the web pill name the folder it comes from (`/ws/tree` returns `policyFrom`).
   - The policy covers the whole tree (`Workspaces.effectivePolicy`): every folder inside a sensitive one, and any folder that contains one. A folder spanning two sensitive folders pinned to different accounts is refused. Used by sessions, the terminal, `/ws/tree`, tasks.
@@ -135,7 +135,7 @@ Known issues and in order under Next.
 Open findings from the 2026-10-09 audit (all low), and older ones.
 
 - **Guard and egress**
-  - [medium] Name detection has no measured precision/recall. The lowercase-name miss from the `clients.csv` experiment has fixes but no benchmark proving it closed, so there are no guarantees about catching every person's name in free text.
+  - [medium] Name detection is measured only on a small labelled set (`test/names-metrics.test.ts`, 82 gated names): 77 hidden, 3 PERSON false positives. That is a regression guard, not a guarantee about every name in free text. Known misses: names in ALL CAPS, a name typed half lowercase (`Sarah connor` leaves `connor`), Greek and some Arabic names, CamelCase names in paths (`\\fs01\home\TomislavJuric`); a capitalised first word of Croatian or Russian sentences (`Molim`, `Пароль`) is sometimes taken for a name. The test runs only where the model is installed (CI skips it).
   - [low] Egress log gaps: handoff transcript and PROGRESS.md content are logged only as flags and counts; agent tool output isn't logged as egress.
   - [low] Plaintext at rest: `messages`, `ws_events` and arena text keep originals; WAL/SHM files use the default umask.
   - [low] Detectors slow down quadratically on long input (100k chars ≈ 2.6 s at paranoid).
@@ -177,9 +177,9 @@ Open findings from the 2026-10-09 audit (all low), and older ones.
 
 ## Next
 0. **Sensitive SecOps gaps** (from a real investigation; in priority order):
-   - **Trusted MCP follow-ups:** stdio servers (the daemon would start them, ideally under the analyze sandbox profile); OIB's live test of the Redis incident through hib (PR for `feat/mcp-proxy`).
+   - **Trusted MCP follow-ups:** stdio servers (the daemon would start them, ideally under the analyze sandbox profile). OIB's live test of the Redis incident through hib passed (0.5.0).
    - Names that appear only in free text in a Read copy need name detection, which the copy doesn't run (`allowDecision` is synchronous; `nerScan` with the cell spans from `pseudonymizeWithSpans` would slot in once it isn't).
-1. **Measure name detection.** A labeled fixture set: synthetic names in lowercase, mixed case and other scripts, the `clients.csv` shape, and names inside free text. A test that reports precision and recall for regex + NER and fails below a threshold. Then decide on **query-aware column minimization** for `hib ask -f` / analyze: send only the columns the question needs.
+1. **Name detection gaps** (measured, see Known issues): ALL CAPS names, half-lowercase names, CamelCase names in paths; then decide whether CI should cache the model (keyed on `NER_REVISION`) so the metrics test runs there. After that, **query-aware column minimization** for `hib ask -f` / analyze: send only the columns the question needs.
 2. **Push and check CI.** Several things can't run in a sandboxed Claude session and are checked only by CI (or `bun test` on your machine): the server tests (browser sessions, forget refused), the Linux bubblewrap tests, and the macOS analysis Seatbelt profile (the "sandboxed run" tests). Confirm both jobs pass. If the macOS "sandboxed run" tests fail with EPERM on `tsconfig.json` or `package.json`, bun walked up to the repo root (now under the `/Users` deny): add literal allows for those two files in `seatbelt()`, don't re-allow the repo.
 3. **Low-severity items** above, roughly in order: gate Codex `webSearch` (verify the key first); egress log of handoff/PROGRESS content; detector gaps and speed; `frame-ancestors` via a header; pathspec literals; command-line secrets via env; plaintext at rest.
 4. **Event log follow-ups** (from SIB's v0.8.0 review): the cross-repo acceptance test with SIB using the scripted agent. (The per-session systemd scope is done, PR #24.)
@@ -187,6 +187,7 @@ Open findings from the 2026-10-09 audit (all low), and older ones.
 6. **Review feedback, P2**: whether the router's learned scores get enough real feedback; prompt injection from repo content and tool results beyond what the sandbox and approvals cover.
 
 ## How to check it works
+- After touching name detection: `bun test test/names-metrics.test.ts` with the model installed (`hib guard ner setup`, or `HIB_NER_MODELS=<dir>` for a cache elsewhere). It prints recall and false positives per group and fails past the gates; without the model it skips.
 - `bun test` and `bunx tsc --noEmit -p .`. Inside a sandboxed Claude session, the analyze tests (nested Seatbelt) and the server tests (local port binding) fail for environmental reasons; CI runs them.
 - With a scratch home: `HIB_HOME=/tmp/hibhome hib daemon start`, then open the printed URL in a test folder. Change `port` in its config.toml first if your own daemon is running.
 - After changing web or daemon code, run `hib daemon stop`. The running daemon serves the old code. Browsers need a fresh link (`/web` or `hib serve`) after 12 idle hours or 7 days.
