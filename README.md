@@ -2,9 +2,23 @@
 
 [![ci](https://github.com/matijazezelj/hib/actions/workflows/ci.yml/badge.svg)](https://github.com/matijazezelj/hib/actions/workflows/ci.yml)
 
-A local, security-first harness over your **subscription** coding CLIs (Claude Code, Codex). It gives you a coding agent in the terminal and the browser and a local OpenAI-compatible router. It picks a model per task, switches accounts as quota runs low, lets one provider review another, learns what works where, and redacts sensitive data before anything leaves your machine.
+A local, security-first harness over your **subscription** coding CLIs (Claude Code, Codex). It gives you a coding agent in the terminal and the browser and a local OpenAI-compatible router. It picks a model per task, switches accounts as quota runs low, lets one provider review another, learns what works where, and applies best-effort redaction on the paths described under [Redaction scope](#redaction-scope), not to everything that leaves your machine.
 
 hib drives the official CLIs on your own subscriptions, as you'd run them yourself. It never extracts their logins (OAuth tokens or keys) and never calls private endpoints.
+
+## Redaction scope
+
+“Guarded”, “redacted” and “pseudonymised” below mean best-effort pattern matching and heuristics, with optional local name detection on specific paths. They are **not a data-loss-prevention (DLP) guarantee**: unknown formats, missed names and values outside the selected rules can remain readable. Placeholder restoration is reversible, not anonymisation.
+
+| Path | What hib guards | What is not covered |
+|---|---|---|
+| Router requests (`hib ask`, `hib chat`, browser chat and API) | Message contents, including resent history, at the route's guard level. `minimal` matches secret patterns, configured terms and plugin patterns; `standard` adds identifier patterns; `paranoid` adds further patterns and high-entropy detection. | There is no machine-wide egress filter. A route configured for agent mode lets the CLI read files itself; those tool results do not pass through the router's message guard. |
+| Workspace agents (terminal, browser and background tasks) | Prompt text at `minimal` level; hib-added handoff transcripts, `PROGRESS.md` context and workspace-advisor context also use `minimal`. | Ordinary file reads and command/tool output are not generally redacted before the CLI sends them to its provider. Paths remain usable; ordinary workspace prompts do not get general IP/email/name redaction. |
+| Sensitive Claude workspaces | Detected secrets block prompts; optional name detection also checks prompts. Reads and single-file Grep calls targeting recognised data files are redirected to guarded copies. Captured command output uses the standard guard, optional name detection and known vault values. | This is not a guard over every file or search: other files remain readable, and directory-wide Grep can return raw data after approval. Paths in captured command output remain readable. These protections depend on the CLI permission/hook integration and sandbox described below. |
+| Trusted read-only MCP servers proxied by hib | Returned text (including JSON string values and keys) is guarded with the session vault; selected identifying string values are tokenised whole. Non-text content is withheld. | Not a blanket filter for other MCP servers configured directly in a CLI. Arguments to trusted upstreams have placeholders restored before the call, so that upstream can receive real values. |
+| Attached tables and log pipelines | `hib ask -f` pseudonymises selected columns and guards the resulting message; `hib pipe` guards stdin records/text without calling a model. | `hib ask -f --keep` exempts selected cells from detectors. Pipe has no name detection. Neither scans unrelated files or traffic. |
+
+Optional name detection is off by default. Its coverage and failure behaviour vary by path; see [Name detection](#name-detection-optional-local). Review what you send and the limitations below; permission prompts and OS sandboxing are separate controls, not proof that content was redacted.
 
 ## Requirements
 
@@ -90,12 +104,12 @@ A sensitive folder is seen by exactly one vendor account, and it must be a Claud
 - **One account only.** Models on other accounts or vendors are refused, in the workspace and in router requests whose working directory is inside the folder.
 - **Nothing that copies data elsewhere:** no handoff, failover, advisor, arena, or classifier call.
 - **Reads need approval.** Every file read, search, Bash command and subagent asks first, so you see each file before its contents go out. "Always" for a read covers only that directory.
-- **Secrets are blocked** in prompts outright, not just tokenized.
+- **Detected secrets are blocked** in prompts outright, not just tokenized; a secret that does not match the detectors can be missed.
 - **No auto-memory.** Sensitive sessions start with Claude Code's auto-memory off (`autoMemoryEnabled: false` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), so notes from earlier work aren't sent unguarded and the agent can't write new ones. Your `CLAUDE.md` files still load: keep IDs, not names, in them.
-- **Data stays pseudonymised.** Data files (CSV/TSV, table-shaped JSON, JSON lines, Elasticsearch exports, `.log` files) reach the agent only through the Read tool, which hands it a pseudonymised copy.
+- **Recognised data-file reads get pseudonymised copies.** Read and Grep targeting a specific recognised data file (CSV/TSV, table-shaped JSON, JSON lines, Elasticsearch exports, `.log` files) are redirected to a guarded copy. This does not cover every search: directory-wide Grep can return raw rows after approval.
   - Nested JSON is flattened into dotted columns (`user.name`, `source.ip`), so each field is judged on its own. So is JSON stored inside a string cell, like Wazuh's `full_log`: it becomes `full_log.protoPayload.requestMetadata.callerIp` and so on, and the original column goes away. A value hidden in one column gets the same token wherever it appears in other text (`CORP\jdoe` in a message, `C:\Users\jdoe\…` in a path), and every readable cell also goes through the regex guard.
   - Encoded payloads are opened: a base64, hex or percent-encoded run that decodes to text (`sudo … COMMAND=/bin/python3 -c <base64>`) is guarded as that text. If anything is found inside, the whole blob goes out as one placeholder (`[…-BASE64-ENCODED-1]`), never in part. A blob glued to a path (`/tmp/<base64>`) is found too, and gzip or zlib inside base64 is inflated first (up to 10× its size and 1 MB; past that it stays closed). Hashes and binary blobs stay as they are.
-  - Every `.json` except build config (`package.json`, `tsconfig*.json`…, anything under `node_modules`) counts as data, whatever its shape. An object loads as the largest list of records inside it (`{"rows": [...]}`) or as an object of records keyed by id (`{"1.2.3.4": {...}}`); JSON with no records gets a regex-guarded copy; a file over 50 MB is refused. None of these is read raw.
+  - Every `.json` except build config (`package.json`, `tsconfig*.json`…, anything under `node_modules`) counts as data, whatever its shape. An object loads as the largest list of records inside it (`{"rows": [...]}`) or as an object of records keyed by id (`{"1.2.3.4": {...}}`); JSON with no records gets a regex-guarded copy; a file over 50 MB is refused. These redirected reads do not return the raw file; directory-wide searches are not covered by this redirection.
   - Free text (log lines, descriptions) is never tokenized as a whole cell just because some cells contain an email: the identifiers inside are replaced and the words stay, so the model can still read what each event was. Columns identifying by name (`user`, `address`, `city_name`, and machine names like `agent.name`, `manager.name`, `observer.name`) are tokenized whole, and so are columns of internal host names (`dc01.corp.acme.local`); `hib workspace keep col,col` leaves chosen ones readable for this folder (set only at the terminal, since it loosens protection; IPs, emails and keys inside are still replaced).
   - With [name detection](#name-detection-optional-local) on, the copy's readable cells (or a plain log's lines) are checked for names too, file names and URLs included, within its budget; past the budget, free-text cells are tokenized whole. With it off or unavailable the copy goes without it, and the timeline says its names weren't checked.
   - A `.log` that isn't JSON lines has no columns: its copy gets the regex guard alone (IPs, emails, `user=`, home folders, keys, passwords on command lines). A bare username in free text ("Failed password for jdoe") stays readable there.
@@ -225,7 +239,7 @@ Limits:
 
 ## Log pipelines (hib pipe)
 
-`hib pipe` is a filter for log streams. It reads events on stdin (JSON lines, or plain text lines) and writes the same events on stdout with PII and secrets replaced by stable `[HIB…-CATEGORY-n]` tokens. The token map lives in a persistent sealed vault, so a value gets the same token today, tomorrow and in another run, and `hib pipe restore` turns an LLM's answer back into real values. hib doesn't call any model here: you choose what sits after the filter.
+`hib pipe` is a filter for log streams. It reads events on stdin (JSON lines, or plain text lines) and writes the same events on stdout with detected PII and secrets replaced by stable `[HIB…-CATEGORY-n]` tokens. The token map lives in a persistent sealed vault, so a value gets the same token today, tomorrow and in another run, and `hib pipe restore` turns an LLM's answer back into real values. hib doesn't call any model here: you choose what sits after the filter.
 
 ```sh
 # in front of Vector (or Fluent Bit): read the guarded stream with a stdin source, then route it on as usual
@@ -275,10 +289,10 @@ Limits:
 2. **Route** to the candidates for that class.
    - A candidate is skipped if it isn't logged in, is at or above 90% of any quota window, or is cooling down after a rate limit.
    - The rest are ranked by learned scores (Thompson sampling).
-3. **Guard** replaces secrets, IPs, emails, usernames, home paths and your configured terms with per-conversation tokens such as `[HIB3fa2-IP-INTERNAL-NET1-2]`.
+3. **Guard** replaces detected values with per-conversation tokens, according to the route level: secret patterns and configured terms at `minimal`, with IPs, emails, usernames and home-path patterns added at `standard` (agent mode keeps paths). Tokens look like `[HIB3fa2-IP-INTERNAL-NET1-2]`.
    - The same value always gets the same token, and IPs that share a `NETn` share a /24, so models can still reason about relationships.
-   - Private keys, DB URIs, AWS keys and your configured terms trigger **ask-first**: you approve or edit the exact text before it is sent.
-   - Base64, hex and percent-encoded runs that decode to text are guarded as that text; a blob with anything inside becomes one token (`[…-BASE64-ENCODED-1]`), and a secret inside still triggers ask-first.
+   - With the generated default `guard.askOn`, detected private keys, DB URIs, AWS keys and configured terms trigger **ask-first**: you approve or edit the exact text before it is sent.
+   - Base64, hex and percent-encoded runs that decode to text are guarded as that text; a blob with anything inside becomes one token (`[…-BASE64-ENCODED-1]`), and matching categories inside it still count toward the configured ask-first policy.
 4. **Run** the CLI in chat mode, in an empty scratch dir with every tool disabled.
 5. **Restore** the real values in the streamed answer.
 6. **Advisor** (set per route): a different provider critiques the answer, and the primary model revises it if problems are found.
@@ -293,13 +307,13 @@ hib daemon stop         # restart to pick it up; `hib guard ner status|off` to c
 
 Pattern matching catches emails, keys and IPs, but not "Marija Horvat", "Podravka d.d." or "Trg bana Josipa Jelačića 3". With name detection on, a multilingual entity-recognition model (`bert-base-multilingual-cased-ner-hrl`, pinned revision) runs **on your machine** and finds people, places and organisations. Two rules add companies with legal suffixes (d.o.o., d.d., GmbH, Ltd, Inc…) and street addresses. The findings become the same stable tokens as everything else: `[…-PERSON-1]`, `[…-ORG-1]`, `[…-PLACE-1]`, `[…-ADDRESS-1]`. The model sees them as placeholders and you see the real values.
 
-- **Covers:** router prompts, `hib ask -f` tables, the LLM classifier's excerpt, and prompts, Read copies and command output in sensitive workspaces.
+- **Covers:** non-minimal router message contents and `hib ask -f` tables (except kept cells), the LLM classifier's excerpt, sensitive-workspace prompts, Read copies and captured command output, and results from trusted MCP servers proxied by hib. Ordinary workspace prompts, workspace handoff/advisor context and `hib pipe` do not run name detection.
 - **Prose only:** fenced code, inline code and code-looking lines are skipped, and a built-in list keeps tech names like Redis and Grafana from being treated as companies. Add your own with `nerIgnore = [...]` in `[guard]`.
 - **Lowercase chat** ("luka novak from infobip") gets a second pass on a title-cased copy.
 - **File names, URLs and slugs** (`_3077649_-_ivana_babic_learner_-_contact_form.pdf`, `/people/ivana-babic-cv`, `Ivana%20Babi%C4%87.pdf`) are read too, anywhere in the input, from a copy with separators turned into spaces, escapes decoded and words title-cased; what's found replaces the exact span.
 - **A full name found once is found in every form** in the rest of that input, code included: `ivana babic`, `ivana_babic`, `ivana-babic`, `ivana.babic`, `IvanaBabic`, any case, with diacritics folded (`Babić` = `babic`). All forms get the same placeholder (it restores to the form found first). Only names of two or more parts, each at least 3 letters: a single word never spreads.
-- **Fails closed:** if the model is missing or errors, the request waits for your approval and is not sent as-is.
-- **Any size, within a budget:** long input is scanned line by line in pieces the model can read, within `nerBudgetSec` (120 s by default) and a memory limit. What the budget doesn't reach is never passed through: free-text cells (4+ words) and free-text lines there become one `[…-TEXT-n]` token each, and the request waits for your approval with a reason saying how far detection got.
+- **Failure is path-specific:** router requests and sensitive-workspace prompts wait for approval if name detection is enabled but unavailable or errors; approval can send text without those name findings. The classifier skips its model call on a name-detection error. Read copies, captured command output and proxied MCP results continue with their other guards and report that names were not checked; they do not wait for a separate name-detection approval.
+- **Any size, within a budget:** long input is scanned line by line in pieces the model can read, within `nerBudgetSec` (120 s by default) and a memory limit. Unscanned free-text cells and lines meeting the fallback rules (4+ words) become one `[…-TEXT-n]` token each, and router requests and sensitive-workspace prompts wait for your approval with a reason saying how far detection got. Read copies, captured output and proxied MCP results report the limitation without that additional approval.
 - **Encoded payloads:** a base64, hex or percent-encoded blob is decoded and scanned too (its string literals as well, since code lines are skipped); a name inside hides the whole blob.
 - **Measured** on two small hand-labelled sets in English, Croatian, Serbian and German: 24/24 and 19/20 entities found, 0 and 2 code false positives, about 20 ms per typical prompt, about 600 MB of memory once loaded. It's a model, so it will miss things; it adds to the rules and doesn't replace them.
 
@@ -384,7 +398,7 @@ Synthetic 10,000-row files with planted values, generated and measured by `bun t
 - **Files:** everything in `~/.hib` is `0600`.
   - `hib.db` holds conversations as originals, plus the audit log, which records counts, never values.
   - `vault.key` seals each conversation's token map with AES-256-GCM.
-- **Agent mode:** in agent mode the CLI reads your files itself, so the guard covers only your prompt. The real protections are:
+- **Agent mode:** the CLI reads files itself; hib does not generally redact those reads or tool outputs. Workspace prompts and hib-added context get the minimal guard, with extra paths for sensitive Claude workspaces and proxied trusted MCP results as detailed in [Redaction scope](#redaction-scope). Router routes configured for agent mode likewise guard message contents, not the CLI's own file/tool traffic. Separate controls for workspace sessions include:
   - the folder boundary;
   - a one-time pre-scan for `.env` and key files;
   - per-action permission prompts.
